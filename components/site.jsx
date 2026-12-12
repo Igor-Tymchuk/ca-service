@@ -340,7 +340,7 @@ export default function Site() {
                 <MessageCircle />
                 <div>
                   <small>WhatsApp</small>
-                  <strong>+48 780 258 471</strong>
+                  <strong>+48 780 528 471</strong>
                 </div>
                 <ArrowRight />
               </a>
