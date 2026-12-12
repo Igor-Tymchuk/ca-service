@@ -240,12 +240,12 @@ textarea:focus-visible {
 .hero-buttons {
   display: flex;
   gap: 12px;
-  margin-top: 34px;
+  margin-top: 20px;
 }
 .hero-bottom {
   position: absolute;
   bottom: 38px;
-  left: 0;
+  /* left: 0; */
   right: 0;
   display: flex;
   justify-content: space-between;

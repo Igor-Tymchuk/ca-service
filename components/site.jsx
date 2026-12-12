@@ -7,12 +7,17 @@ import {
   Camera,
   MapPin,
   Menu,
+  MessageCircle,
   Phone,
   ShieldCheck,
+  ThumbsUp,
   X,
 } from "lucide-react";
 import { contact, copy, services } from "@/lib/content";
 import ContactForm from "./contact-form";
+import { AccidentRepairs, OpeningHours } from "./business-info";
+import { businessCopy, social, withLang } from "@/lib/business";
+import "./business.css";
 
 export default function Site() {
   const [lang, setLang] = useState("pl");
@@ -50,6 +55,11 @@ export default function Site() {
         viewport: { once: true, amount: 0.15 },
         transition: { duration: 0.55 },
       };
+  // Accident repair category from lib/content, used to preselect the inquiry form.
+  const accidentService = services.find((s) =>
+    /powypad|wypad|accident|collision/i.test(`${s.id} ${s.pl}`),
+  )?.id;
+  const mapUrl = withLang(contact.map, lang);
   const links = ["#start", "#uslugi", "#o-nas", "#kontakt"];
   return (
     <>
@@ -160,6 +170,11 @@ export default function Site() {
                 <em>{t.heroAccent.replace(/\.$/, "")}</em>
               </h1>
               <p>{t.intro}</p>
+              <ul className="hero-services">
+                {businessCopy[lang].heroLine.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
               <div className="hero-buttons">
                 <a href="#uslugi" className="button">
                   {t.discover}
@@ -173,7 +188,7 @@ export default function Site() {
                 </button>
               </div>
             </motion.div>
-            <div className="hero-bottom">
+            {/* <div className="hero-bottom">
               <a href="#uslugi">
                 <span className="scroll-icon">
                   <ArrowDown size={15} />
@@ -183,7 +198,7 @@ export default function Site() {
               <span>
                 CA SERWIS <span className="slash">/</span> LUBIN, POLSKA
               </span>
-            </div>
+            </div> */}
           </div>
         </section>
         <section id="uslugi" className="section wrap">
@@ -226,6 +241,7 @@ export default function Site() {
             ))}
           </div>
         </section>
+        <AccidentRepairs lang={lang} onAsk={() => open(accidentService)} />
         <section id="o-nas" className="about-section">
           <div className="wrap about-grid">
             <motion.div {...reveal} className="about-image">
@@ -285,7 +301,7 @@ export default function Site() {
             </div>
           </div>
           <div className="contact-grid">
-            <a href={contact.map} target="_blank" rel="noreferrer">
+            <a href={mapUrl} target="_blank" rel="noreferrer">
               <MapPin />
               <div>
                 <small>{t.address}</small>
@@ -309,21 +325,53 @@ export default function Site() {
               </div>
               <ArrowRight />
             </a>
+            {social.facebook && (
+              <a href={social.facebook} target="_blank" rel="noreferrer">
+                <ThumbsUp />
+                <div>
+                  <small>Facebook</small>
+                  <strong>CA SERWIS</strong>
+                </div>
+                <ArrowRight />
+              </a>
+            )}
+            {social.whatsapp && (
+              <a href={social.whatsapp} target="_blank" rel="noreferrer">
+                <MessageCircle />
+                <div>
+                  <small>WhatsApp</small>
+                  <strong>+48 780 258 471</strong>
+                </div>
+                <ArrowRight />
+              </a>
+            )}
           </div>
+          <OpeningHours lang={lang} />
           <div className="location-map">
-            <iframe
-              title={`${t.address}: ${contact.address}`}
-              src={`https://maps.google.com/maps?q=${encodeURIComponent(`${contact.address}, Polska`)}&z=16&output=embed`}
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-              allowFullScreen
-            />
+            <div className="map-frame">
+              <iframe
+                key={lang}
+                title={`${t.address}: ${contact.address}`}
+                src={`https://maps.google.com/maps?q=${encodeURIComponent(`${contact.address}, Polska`)}&hl=${lang}&z=16&output=embed`}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+                tabIndex={-1}
+              />
+              {/* Transparent link over the map: any click opens the CA SERWIS point. */}
+              <a
+                className="map-link"
+                href={mapUrl}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`CA SERWIS: ${contact.address} (Google Maps)`}
+              />
+            </div>
             <div className="location-map-footer">
               <div>
                 <span>{t.address}</span>
                 <strong>{contact.address}</strong>
               </div>
-              <a href={contact.map} target="_blank" rel="noreferrer">
+              <a href={mapUrl} target="_blank" rel="noreferrer">
                 {lang === "pl"
                   ? "Otwórz w Google Maps"
                   : lang === "de"
@@ -340,6 +388,7 @@ export default function Site() {
           <div>
             <img src={contact.logo} alt="CA SERWIS" className="footer-logo" />
             <p>{contact.address}</p>
+            <OpeningHours lang={lang} />
           </div>
           <div className="footer-nav">
             {t.nav.map((x, i) => (
@@ -353,11 +402,23 @@ export default function Site() {
               <Phone size={16} aria-hidden="true" />
               {contact.phone}
             </a>
-            <a href={contact.instagram}>
+            <a
+              href={contact.instagram}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               <img src="/instagram.svg" alt="" aria-hidden="true" />
               @CA_SERWIS.PL
             </a>
-            <a href="/privacy">
+            <a href={social.facebook} target="_blank" rel="noopener noreferrer">
+              <ThumbsUp />
+              CA Serwis
+            </a>
+            <a href={social.whatsapp} target="_blank" rel="noopener noreferrer">
+              <MessageCircle />
+              WhatsApp
+            </a>
+            <a href="/privacy" target="_blank" rel="noopener noreferrer">
               <ShieldCheck size={16} aria-hidden="true" />
               {t.privacy}
             </a>

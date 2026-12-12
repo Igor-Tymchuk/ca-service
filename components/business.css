@@ -1,0 +1,130 @@
+.hero-services {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.hero-services li {
+  border-left: 2px solid #d71920;
+  padding-left: 8px;
+}
+
+.accident {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 48px;
+  align-items: center;
+  border-top: 4px solid #d71920;
+  padding-top: 40px;
+}
+.accident ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.accident li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 20px 0;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+  font-weight: 700;
+}
+.accident li svg {
+  color: #d71920;
+  flex-shrink: 0;
+}
+.accident .button {
+  margin-top: 20px;
+  white-space: normal;
+}
+
+.hours {
+  max-width: 420px;
+  margin: 24px 0;
+}
+.hours h3 {
+  margin: 0 0 8px;
+}
+.hours dl {
+  margin: 0;
+}
+.hours dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+}
+.hours dd {
+  margin: 0;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hours-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.hours-status span {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #d71920;
+}
+.hours-status.is-open span {
+  background: #24a85a;
+}
+
+@media (max-width: 760px) {
+  .accident {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+}
+
+.map-frame {
+  position: relative;
+}
+.map-frame iframe {
+  display: block;
+  width: 100%;
+  pointer-events: none;
+}
+.map-link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  cursor: pointer;
+}
+.map-link:focus-visible {
+  outline: 3px solid #d71920;
+  outline-offset: -3px;
+}
+
+/* Opening hours: same small size as the other footer and contact text. */
+.hours,
+.hours h3,
+.hours dt,
+.hours dd,
+.hours p,
+.hours strong {
+  font-size: 0.875rem !important;
+  line-height: 1.5;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* One size for all section headings (the hero h1 stays larger). */
+main h2 {
+  font-size: clamp(1.75rem, 3.5vw, 2.5rem) !important;
+  line-height: 1.15 !important;
+}
