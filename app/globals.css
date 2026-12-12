@@ -846,7 +846,7 @@ h3 {
   width: 100%;
   height: 350px;
   border: 0;
-  filter: grayscale(0.75);
+  filter: grayscale(0.4);
 }
 .location-map-footer {
   display: flex;
