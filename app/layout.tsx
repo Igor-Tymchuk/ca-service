@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Russo_One } from "next/font/google";
+import { Toaster } from "sonner";
 import "./globals.css";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
@@ -37,6 +38,7 @@ export default function RootLayout({
       <body
         className={`${geist.variable} ${display.variable} font-sans antialiased`}
       >
+        <Toaster position="top-center" richColors closeButton duration={4000} />
         {children}
       </body>
     </html>

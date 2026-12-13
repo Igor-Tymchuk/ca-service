@@ -18,6 +18,18 @@ import ContactForm from "./contact-form";
 import { AccidentRepairs, OpeningHours } from "./business-info";
 import { businessCopy, social, withLang } from "@/lib/business";
 import "./business.css";
+const Facebook = ({ size = 20 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+  >
+    <path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.413c0-3.025 1.792-4.697 4.533-4.697 1.313 0 2.686.236 2.686.236v2.973h-1.513c-1.49 0-1.956.93-1.956 1.885v2.263h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073Z" />
+  </svg>
+);
 
 export default function Site() {
   const [lang, setLang] = useState("pl");
@@ -327,7 +339,7 @@ export default function Site() {
             </a>
             {social.facebook && (
               <a href={social.facebook} target="_blank" rel="noreferrer">
-                <ThumbsUp />
+                <Facebook />
                 <div>
                   <small>Facebook</small>
                   <strong>CA SERWIS</strong>
@@ -411,7 +423,7 @@ export default function Site() {
               @CA_SERWIS.PL
             </a>
             <a href={social.facebook} target="_blank" rel="noopener noreferrer">
-              <ThumbsUp />
+              <Facebook />
               CA Serwis
             </a>
             <a href={social.whatsapp} target="_blank" rel="noopener noreferrer">
