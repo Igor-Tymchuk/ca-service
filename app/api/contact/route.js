@@ -3,263 +3,278 @@ import { services } from "@/lib/content";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const MAX_FILE_SIZE = 50 * 1024 * 1024;
+const MAX_FILE_SIZE = 1024 * 1024;
 const MAX_FILES = 10;
+const MAX_TOTAL_SIZE = 4 * 1024 * 1024;
 
-const allowed = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "video/mp4",
-  "video/quicktime",
-]);
+const allowed = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 const translations = {
   pl: {
-    title: "🔴 NOWE ZAPYTANIE — CA SERWIS",
-    number: "Numer",
-    name: "Imię",
+    title: "Nowe zgłoszenie ze strony CA SERWIS",
+    number: "Zgłoszenie",
+    name: "Imię i nazwisko",
     phone: "Telefon",
     service: "Usługa",
     message: "Wiadomość",
-    files: "Załączniki",
-    attachment: "Załącznik do zgłoszenia",
+    files: "Załączone zdjęcia",
+    attachment: "Zdjęcie",
+    other: "Inna usługa",
     success: "Wiadomość została wysłana pomyślnie!",
     error: "Nie udało się wysłać wiadomości. Spróbuj ponownie.",
-    unavailable: "Usługa chwilowo niedostępna.",
+    unavailable: "Formularz jest chwilowo niedostępny.",
   },
   de: {
-    title: "🔴 NEUE ANFRAGE — CA SERWIS",
-    number: "Nummer",
-    name: "Name",
+    title: "Neue Anfrage von der CA SERWIS Website",
+    number: "Anfrage",
+    name: "Vor- und Nachname",
     phone: "Telefon",
     service: "Dienstleistung",
     message: "Nachricht",
-    files: "Anhänge",
-    attachment: "Anhang zur Anfrage",
+    files: "Angehängte Fotos",
+    attachment: "Foto",
+    other: "Andere Leistung",
     success: "Nachricht erfolgreich gesendet!",
     error: "Nachricht konnte nicht gesendet werden. Bitte erneut versuchen.",
-    unavailable: "Der Dienst ist vorübergehend nicht verfügbar.",
+    unavailable: "Das Formular ist momentan nicht verfügbar.",
   },
   ru: {
-    title: "🔴 НОВАЯ ЗАЯВКА — CA SERWIS",
-    number: "Номер",
-    name: "Имя",
+    title: "Новая заявка с сайта CA SERWIS",
+    number: "Заявка",
+    name: "Имя и фамилия",
     phone: "Телефон",
     service: "Услуга",
     message: "Сообщение",
-    files: "Вложения",
-    attachment: "Вложение к заявке",
+    files: "Прикреплённые фотографии",
+    attachment: "Фотография",
+    other: "Другая услуга",
     success: "Сообщение успешно отправлено!",
     error: "Не удалось отправить сообщение. Попробуйте ещё раз.",
-    unavailable: "Сервис временно недоступен.",
+    unavailable: "Форма временно недоступна.",
   },
 };
 
-const attempts = new Map();
-
-function limit(ip) {
-  const now = Date.now();
-
-  for (const [key, value] of attempts) {
-    if (value.until < now) attempts.delete(key);
-  }
-
-  const current = attempts.get(ip);
-
-  if (current && current.count >= 3) return false;
-
-  attempts.set(ip, {
-    count: (current?.count || 0) + 1,
-    until: current?.until || now + 600000,
-  });
-
-  return true;
+function json(data, status = 200) {
+  return Response.json(data, { status });
 }
 
-async function validSignature(file) {
-  const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+function escapeHtml(value = "") {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
 
-  const ascii = String.fromCharCode(...bytes);
+function getFileExtension(type) {
+  const extensions = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+  };
+
+  return extensions[type] || "jpg";
+}
+
+async function isValidImage(file) {
+  const buffer = Buffer.from(await file.arrayBuffer());
 
   if (file.type === "image/jpeg") {
-    return bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+    return (
+      buffer.length >= 3 &&
+      buffer[0] === 0xff &&
+      buffer[1] === 0xd8 &&
+      buffer[2] === 0xff
+    );
   }
 
   if (file.type === "image/png") {
-    return bytes[0] === 137 && ascii.slice(1, 4) === "PNG";
+    return (
+      buffer.length >= 8 &&
+      buffer
+        .subarray(0, 8)
+        .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+    );
   }
 
   if (file.type === "image/webp") {
-    return ascii.slice(0, 4) === "RIFF" && ascii.slice(8, 12) === "WEBP";
+    return (
+      buffer.length >= 12 &&
+      buffer.toString("ascii", 0, 4) === "RIFF" &&
+      buffer.toString("ascii", 8, 12) === "WEBP"
+    );
   }
 
-  return (
-    (file.type === "video/mp4" || file.type === "video/quicktime") &&
-    ascii.slice(4, 8) === "ftyp"
-  );
+  return false;
 }
 
-async function telegram(method, body, token) {
-  const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
-    method: "POST",
-    body,
-    signal: AbortSignal.timeout(60000),
-  });
+async function telegramRequest(method, formData) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
 
-  const data = await res.json();
-
-  if (!res.ok || !data.ok) {
-    throw new Error(data.description || "Telegram request failed");
+  if (!token) {
+    throw new Error("TELEGRAM_BOT_TOKEN is not configured");
   }
 
-  return data.result;
-}
-
-function responseError(message, status, lang) {
-  return Response.json(
+  const response = await fetch(
+    `https://api.telegram.org/bot${token}/${method}`,
     {
-      ok: false,
-      message: translations[lang].error,
-      error: message,
+      method: "POST",
+      body: formData,
+      cache: "no-store",
     },
-    { status },
   );
+
+  const result = await response.json();
+
+  if (!response.ok || !result.ok) {
+    console.error("TELEGRAM API ERROR:", result);
+    throw new Error(result.description || "Telegram request failed");
+  }
+
+  return result;
+}
+
+async function sendTelegramMessage(chatId, text) {
+  const data = new FormData();
+
+  data.set("chat_id", chatId);
+  data.set("text", text);
+  data.set("parse_mode", "HTML");
+
+  return telegramRequest("sendMessage", data);
+}
+
+async function sendTelegramPhoto(chatId, file, index, caption) {
+  const data = new FormData();
+
+  data.set("chat_id", chatId);
+  data.set("photo", file, `photo-${index}.${getFileExtension(file.type)}`);
+  data.set("caption", caption);
+
+  return telegramRequest("sendPhoto", data);
 }
 
 export async function POST(request) {
-  let lang = "pl";
-
   try {
-    const token = process.env.TELEGRAM_BOT_TOKEN;
-    const chat = process.env.TELEGRAM_CHAT_ID;
+    const botToken = process.env.TELEGRAM_BOT_TOKEN;
+    const chatId = process.env.TELEGRAM_CHAT_ID;
 
-    if (!token || !chat) {
-      return responseError("Not configured", 503, lang);
+    if (!botToken || !chatId) {
+      console.error("Telegram environment variables are missing");
+
+      return json(
+        {
+          ok: false,
+          message: "Server configuration error.",
+        },
+        500,
+      );
     }
 
-    const origin = request.headers.get("origin");
-    const host = request.headers.get("host");
+    const formData = await request.formData();
 
-    if (origin && new URL(origin).host !== host) {
-      return responseError("Forbidden", 403, lang);
-    }
-
-    const ip =
-      request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
-      "unknown";
-
-    if (!limit(ip)) {
-      return responseError("Rate limited", 429, lang);
-    }
-
-    const data = await request.formData();
-
-    const requestedLang = data.get("lang");
-
-    lang = ["pl", "de", "ru"].includes(requestedLang) ? requestedLang : "pl";
+    const langValue = formData.get("lang");
+    const lang = ["pl", "de", "ru"].includes(langValue) ? langValue : "pl";
 
     const t = translations[lang];
 
-    const name = data.get("name");
-    const phone = data.get("phone");
-    const message = data.get("message");
-    const service = data.get("service");
-    const files = data.getAll("files");
+    const name = String(formData.get("name") || "").trim();
+    const phone = String(formData.get("phone") || "").trim();
+    const service = String(formData.get("service") || "").trim();
+    const message = String(formData.get("message") || "").trim();
+    const consent = formData.get("consent");
 
-    if (
-      typeof name !== "string" ||
-      !name.trim() ||
-      name.length > 80 ||
-      typeof phone !== "string" ||
-      !/^\+?[\d\s()\-]{7,30}$/.test(phone) ||
-      typeof message !== "string" ||
-      !message.trim() ||
-      message.length > 2000 ||
-      typeof service !== "string" ||
-      (!services.some((s) => s.id === service) && service !== "other") ||
-      data.get("consent") !== "on" ||
-      files.length > MAX_FILES ||
-      files.some(
-        (f) =>
-          !(f instanceof File) ||
-          !allowed.has(f.type) ||
-          f.size === 0 ||
-          f.size > MAX_FILE_SIZE,
-      )
-    ) {
-      return responseError("Invalid data", 400, lang);
+    if (!name || !phone || !service || !message || !consent) {
+      return json({ ok: false, message: t.error }, 400);
     }
 
-    const signatures = await Promise.all(files.map(validSignature));
-
-    if (signatures.some((valid) => !valid)) {
-      return responseError("Invalid file content", 400, lang);
+    if (name.length > 80 || phone.length > 30 || message.length > 2000) {
+      return json({ ok: false, message: t.error }, 400);
     }
 
-    const reference = crypto.randomUUID().slice(0, 8);
+    const serviceItem = services.find((item) => item.id === service);
+
+    if (service !== "other" && !serviceItem) {
+      return json({ ok: false, message: t.error }, 400);
+    }
 
     const serviceName =
       service === "other"
         ? t.other
-        : services.find((s) => s.id === service)?.[lang] || service;
+        : serviceItem?.[lang] || serviceItem?.pl || service;
 
-    const text = [
-      t.title,
-      "",
-      `${t.number}: ${reference}`,
-      `👤 ${t.name}: ${name.trim()}`,
-      `📞 ${t.phone}: ${phone.trim()}`,
-      `🔧 ${t.service}: ${serviceName}`,
-      `💬 ${t.message}:`,
-      message.trim(),
-      `📎 ${t.files}: ${files.length}`,
-    ].join("\n");
+    const files = formData
+      .getAll("files")
+      .filter(
+        (item) =>
+          item && typeof item.arrayBuffer === "function" && item.size > 0,
+      );
 
-    const body = new FormData();
+    if (files.length > MAX_FILES) {
+      return json({ ok: false, message: t.error }, 400);
+    }
 
-    body.set("chat_id", chat);
-    body.set("text", text);
-
-    await telegram("sendMessage", body, token);
-
-    // Надсилання вкладень окремо.
-    // Це дозволяє використовувати sendDocument
-    // для файлів розміром до 50 MB.
+    let totalSize = 0;
 
     for (const file of files) {
-      const media = new FormData();
+      if (!allowed.has(file.type)) {
+        return json({ ok: false, message: t.error }, 400);
+      }
 
-      media.set("chat_id", chat);
-      media.set("caption", `${t.attachment} — ${reference}: ${file.name}`);
+      if (file.size > MAX_FILE_SIZE) {
+        return json({ ok: false, message: t.error }, 400);
+      }
 
-      if (file.type.startsWith("image/") && file.size <= 10 * 1024 * 1024) {
-        media.set("photo", file, file.name);
-        await telegram("sendPhoto", media, token);
-      } else if (file.type === "video/mp4") {
-        media.set("video", file, file.name);
-        await telegram("sendVideo", media, token);
-      } else {
-        media.set("document", file, file.name);
-        await telegram("sendDocument", media, token);
+      totalSize += file.size;
+
+      if (totalSize > MAX_TOTAL_SIZE) {
+        return json({ ok: false, message: t.error }, 400);
+      }
+
+      const valid = await isValidImage(file);
+
+      if (!valid) {
+        return json({ ok: false, message: t.error }, 400);
       }
     }
 
-    return Response.json({
+    const text = [
+      `🔴<b>${escapeHtml(t.title)}</b>`,
+      "",
+      `<b>${escapeHtml(t.name)}:</b> ${escapeHtml(name)}`,
+      `<b>${escapeHtml(t.phone)}:</b> ${escapeHtml(phone)}`,
+      `<b>${escapeHtml(t.service)}:</b> ${escapeHtml(serviceName)}`,
+      "",
+      `<b>${escapeHtml(t.message)}:</b>`,
+      escapeHtml(message),
+      "",
+      `<b>${escapeHtml(t.files)}:</b> ${files.length}`,
+    ].join("\n");
+
+    await sendTelegramMessage(chatId, text);
+
+    for (let i = 0; i < files.length; i++) {
+      await sendTelegramPhoto(
+        chatId,
+        files[i],
+        i + 1,
+        `${t.attachment} ${i + 1}`,
+      );
+    }
+
+    return json({
       ok: true,
       message: t.success,
-      reference,
     });
   } catch (error) {
     console.error("CONTACT API ERROR:", error);
 
-    return Response.json(
+    return json(
       {
         ok: false,
-        message: translations[lang].error,
-        error: error.message,
+        message: "Internal server error.",
       },
-      { status: 502 },
+      500,
     );
   }
 }

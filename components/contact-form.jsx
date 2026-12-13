@@ -1,48 +1,56 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import imageCompression from "browser-image-compression";
 import {
   ArrowRight,
   FileImage,
-  FileVideo,
-  File,
   MessageSquare,
   Phone,
   UploadCloud,
   UserRound,
   Wrench,
   X,
-  CheckCircle2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { services } from "@/lib/content";
 
-const allowed = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "video/mp4",
-  "video/quicktime",
-];
+const allowed = ["image/jpeg", "image/png", "image/webp"];
+
+const MAX_FILES = 10;
+const MAX_FILE_SIZE = 450 * 1024;
 
 const messages = {
   pl: {
     success: "Wiadomość została wysłana pomyślnie!",
     error: "Nie udało się wysłać wiadomości. Spróbuj ponownie.",
-    invalid: "Nieobsługiwany format pliku.",
-    tooMany: "Możesz dodać maksymalnie 10 plików.",
+    invalid: "Dozwolone są tylko zdjęcia JPG, PNG i WebP.",
+    tooMany: "Możesz dodać maksymalnie 10 zdjęć.",
+    compression: "Nie udało się przygotować zdjęcia. Spróbuj innego pliku.",
+    compressing: "Przygotowywanie zdjęć...",
+    tooLarge: "Zdjęcie jest zbyt duże nawet po kompresji.",
+    serverError: "Serwer zwrócił nieprawidłową odpowiedź.",
   },
   de: {
     success: "Nachricht erfolgreich gesendet!",
     error: "Nachricht konnte nicht gesendet werden. Bitte erneut versuchen.",
-    invalid: "Nicht unterstütztes Dateiformat.",
-    tooMany: "Sie können maximal 10 Dateien hinzufügen.",
+    invalid: "Nur JPG-, PNG- und WebP-Bilder sind erlaubt.",
+    tooMany: "Sie können maximal 10 Fotos hinzufügen.",
+    compression:
+      "Das Foto konnte nicht verarbeitet werden. Bitte versuchen Sie eine andere Datei.",
+    compressing: "Fotos werden vorbereitet...",
+    tooLarge: "Das Foto ist auch nach der Komprimierung zu groß.",
+    serverError: "Der Server hat eine ungültige Antwort zurückgegeben.",
   },
   ru: {
     success: "Сообщение успешно отправлено!",
     error: "Не удалось отправить сообщение. Попробуйте ещё раз.",
-    invalid: "Неподдерживаемый формат файла.",
-    tooMany: "Можно добавить не более 10 файлов.",
+    invalid: "Разрешены только фотографии JPG, PNG и WebP.",
+    tooMany: "Можно добавить не более 10 фотографий.",
+    compression: "Не удалось обработать фотографию. Попробуйте другой файл.",
+    compressing: "Подготовка фотографий...",
+    tooLarge: "Фотография слишком большая даже после сжатия.",
+    serverError: "Сервер вернул некорректный ответ.",
   },
 };
 
@@ -56,26 +64,10 @@ function FilePreview({ file }) {
     return () => URL.revokeObjectURL(objectUrl);
   }, [file]);
 
-  if (file.type.startsWith("image/")) {
-    return url ? (
-      <img src={url} alt={file.name} className="file-thumbnail" />
-    ) : (
-      <FileImage size={24} />
-    );
-  }
-
-  if (file.type.startsWith("video/")) {
-    return (
-      <div className="file-icon">
-        <FileVideo size={26} />
-      </div>
-    );
-  }
-
-  return (
-    <div className="file-icon">
-      <File size={26} />
-    </div>
+  return url ? (
+    <img src={url} alt={file.name} className="file-thumbnail" />
+  ) : (
+    <FileImage size={24} />
   );
 }
 
@@ -87,14 +79,61 @@ function formatSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function getCompressedName(name) {
+  const baseName = name.replace(/\.[^/.]+$/, "");
+  return `${baseName}.jpg`;
+}
+
+async function compressImage(file) {
+  const options = {
+    maxSizeMB: 0.35,
+    maxWidthOrHeight: 1920,
+    initialQuality: 0.82,
+    maxIteration: 20,
+    useWebWorker: true,
+    fileType: "image/jpeg",
+    alwaysKeepResolution: false,
+  };
+
+  let compressed = await imageCompression(file, options);
+
+  // Якщо файл не вклався в цільовий розмір,
+  // пробуємо сильніше стиснути його.
+  if (compressed.size > MAX_FILE_SIZE) {
+    compressed = await imageCompression(file, {
+      maxSizeMB: 0.25,
+      maxWidthOrHeight: 1600,
+      initialQuality: 0.7,
+      maxIteration: 25,
+      useWebWorker: true,
+      fileType: "image/jpeg",
+      alwaysKeepResolution: false,
+    });
+  }
+
+  if (compressed.size > MAX_FILE_SIZE) {
+    throw new Error("IMAGE_TOO_LARGE");
+  }
+
+  return new File([compressed], getCompressedName(file.name), {
+    type: "image/jpeg",
+    lastModified: Date.now(),
+  });
+}
+
 export default function ContactForm({ t, lang, service, onServiceChange }) {
   const input = useRef(null);
+
   const [files, setFiles] = useState([]);
   const [status, setStatus] = useState("idle");
+  const [processing, setProcessing] = useState(false);
 
   const localized = messages[lang] || messages.pl;
+  const isBusy = status === "sending" || processing;
 
-  function addFiles(incoming) {
+  async function addFiles(incoming) {
+    if (isBusy) return;
+
     const selected = incoming.filter(
       (file) => allowed.includes(file.type) && file.size > 0,
     );
@@ -105,12 +144,45 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
 
     if (!selected.length) return;
 
-    if (files.length + selected.length > 10) {
+    if (files.length + selected.length > MAX_FILES) {
       toast.error(localized.tooMany);
       return;
     }
 
-    setFiles((current) => [...current, ...selected]);
+    setProcessing(true);
+
+    const compressedFiles = [];
+
+    try {
+      for (const file of selected) {
+        try {
+          const compressed = await compressImage(file);
+          compressedFiles.push(compressed);
+        } catch (error) {
+          if (error.message === "IMAGE_TOO_LARGE") {
+            toast.error(`${file.name}: ${localized.tooLarge}`);
+          } else {
+            console.error("IMAGE COMPRESSION ERROR:", error);
+            toast.error(`${file.name}: ${localized.compression}`);
+          }
+        }
+      }
+
+      if (compressedFiles.length) {
+        setFiles((current) => {
+          const available = MAX_FILES - current.length;
+
+          if (compressedFiles.length > available) {
+            toast.error(localized.tooMany);
+            return [...current, ...compressedFiles.slice(0, available)];
+          }
+
+          return [...current, ...compressedFiles];
+        });
+      }
+    } finally {
+      setProcessing(false);
+    }
   }
 
   function removeFile(index) {
@@ -120,15 +192,13 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
   async function submit(event) {
     event.preventDefault();
 
-    if (status === "sending") return;
+    if (isBusy) return;
 
     const form = event.currentTarget;
     const data = new FormData(form);
 
-    // Мова сайту для Telegram і серверних відповідей
     data.set("lang", lang);
 
-    // Вкладення
     files.forEach((file) => {
       data.append("files", file);
     });
@@ -144,7 +214,20 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
         body: data,
       });
 
-      const result = await response.json();
+      const responseText = await response.text();
+
+      let result;
+
+      try {
+        result = JSON.parse(responseText);
+      } catch {
+        console.error("INVALID API RESPONSE:", {
+          status: response.status,
+          body: responseText.slice(0, 1000),
+        });
+
+        throw new Error(localized.serverError);
+      }
 
       if (!response.ok || !result.ok) {
         throw new Error(result.message || localized.error);
@@ -155,9 +238,10 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
       form.reset();
       setFiles([]);
       onServiceChange("");
-      setStatus("idle");
     } catch (error) {
+      console.error("CONTACT FORM ERROR:", error);
       toast.error(error.message || localized.error);
+    } finally {
       setStatus("idle");
     }
   }
@@ -182,13 +266,13 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
 
             <p className="request-description">{t.formIntro}</p>
 
-            {/* Upload */}
             <div
               className="upload-area"
               onDragOver={(event) => event.preventDefault()}
               onDrop={(event) => {
                 event.preventDefault();
-                if (status !== "sending") {
+
+                if (!isBusy) {
                   addFiles([...event.dataTransfer.files]);
                 }
               }}
@@ -197,14 +281,14 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
 
               <strong>{t.upload}</strong>
 
-              <p>{t.uploadHint}</p>
+              <p>{processing ? localized.compressing : t.uploadHint}</p>
 
               <button
                 type="button"
-                disabled={status === "sending"}
+                disabled={isBusy}
                 onClick={() => input.current?.click()}
               >
-                {t.uploadAction}
+                {processing ? localized.compressing : t.uploadAction}
               </button>
 
               <input
@@ -213,7 +297,7 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
                 accept={allowed.join(",")}
                 multiple
                 hidden
-                disabled={status === "sending"}
+                disabled={isBusy}
                 onChange={(event) => {
                   addFiles([...event.target.files]);
                   event.target.value = "";
@@ -221,7 +305,6 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
               />
             </div>
 
-            {/* Attached files */}
             {files.length > 0 && (
               <div className="file-list">
                 {files.map((file, index) => (
@@ -242,7 +325,7 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
                       type="button"
                       className="file-remove"
                       aria-label={`${t.remove}: ${file.name}`}
-                      disabled={status === "sending"}
+                      disabled={isBusy}
                       onClick={() => removeFile(index)}
                     >
                       <X size={18} />
@@ -253,7 +336,6 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
             )}
           </div>
 
-          {/* Form fields */}
           <div className="request-fields">
             <div className="form-grid">
               <label>
@@ -268,7 +350,7 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
                     maxLength={80}
                     autoComplete="name"
                     placeholder={t.name}
-                    disabled={status === "sending"}
+                    disabled={isBusy}
                   />
                 </span>
               </label>
@@ -287,7 +369,7 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
                     maxLength={30}
                     autoComplete="tel"
                     placeholder="+48"
-                    disabled={status === "sending"}
+                    disabled={isBusy}
                   />
                 </span>
               </label>
@@ -303,7 +385,7 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
                   name="service"
                   required
                   value={service}
-                  disabled={status === "sending"}
+                  disabled={isBusy}
                   onChange={(event) => onServiceChange(event.target.value)}
                 >
                   <option value="">{t.select}</option>
@@ -331,7 +413,7 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
                   maxLength={2000}
                   rows={3}
                   placeholder={t.message}
-                  disabled={status === "sending"}
+                  disabled={isBusy}
                 />
               </span>
             </label>
@@ -341,25 +423,25 @@ export default function ContactForm({ t, lang, service, onServiceChange }) {
                 type="checkbox"
                 name="consent"
                 required
-                disabled={status === "sending"}
+                disabled={isBusy}
               />
 
               <span>
                 {t.consent}{" "}
-                <a href="/privacy" target="_blank">
+                <a href="/privacy" target="_blank" rel="noreferrer">
                   {t.privacy}
                 </a>
               </span>
             </label>
 
-            <button
-              className="button submit"
-              type="submit"
-              disabled={status === "sending"}
-            >
-              {status === "sending" ? t.sending : t.send}
+            <button className="button submit" type="submit" disabled={isBusy}>
+              {isBusy
+                ? processing
+                  ? localized.compressing
+                  : t.sending
+                : t.send}
 
-              {status === "sending" ? (
+              {isBusy ? (
                 <span className="submit-loader" />
               ) : (
                 <ArrowRight size={18} />
